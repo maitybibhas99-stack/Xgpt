@@ -1,52 +1,51 @@
-name: Build Xgpt
+name: Build Debug APK
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-
-      - name: Find the app
+      - name: Find the Android project
         id: app
         run: |
-          if [ -z "$(find . -name package.json -print -quit)" ]; then
+          if [ ! -f android/settings.gradle ] && [ ! -f xgpt/android/settings.gradle ]; then
             zip=$(ls xgpt*.zip 2>/dev/null | sort -V | tail -n 1)
             if [ -z "$zip" ]; then
-              echo "::error::Upload xgpt-stage2.zip to the repository first"
+              echo "::error::Upload xgpt-stage3.zip to the repository first"
               exit 1
             fi
-            unzip -q "$zip"
+            rm -rf unpacked
+            unzip -q "$zip" -d unpacked
           fi
-          file=$(find . -name package.json -not -path '*/node_modules/*' -print -quit)
+          file=$(find . -path '*/android/settings.gradle' -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$file" ]; then
+            echo "::error::No Android project found. Upload xgpt-stage3.zip"
+            exit 1
+          fi
           echo "dir=$(dirname "$file")" >> "$GITHUB_OUTPUT"
 
-      - name: Install packages
-        run: npm install
-        working-directory: ${{ steps.app.outputs.dir }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
 
-      - name: Build
-        run: npm run build
-        working-directory: ${{ steps.app.outputs.dir }}
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: 8.10.2
 
-      - name: Test
-        run: npm test
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
         working-directory: ${{ steps.app.outputs.dir }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: xgpt-app
-          path: |
-            ${{ steps.app.outputs.dir }}/dist
-            ${{ steps.app.outputs.dir }}/README.md
+          name: xgpt-debug-apk
+          path: ${{ steps.app.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
